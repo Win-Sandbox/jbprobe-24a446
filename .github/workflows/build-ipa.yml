@@ -1,0 +1,92 @@
+name: build-ipa
+
+# Builds an UNSIGNED JBProbe.ipa on a macOS runner so a Windows-only host can
+# sideload it (Sideloadly / AltStore re-sign with a free Apple ID).
+#
+# Unsigned on purpose: the probe needs no entitlement, no App Group, no paid
+# account. A free 7-day development signature is enough, so no certificate ever
+# has to be handed to CI - signing happens on the client at install time.
+#
+# Artifacts: JBProbe.ipa (Payload/JBProbe.app) + the xcodebuild log.
+
+on:
+  workflow_dispatch:
+  push:
+    paths-ignore:
+      - 'README.md'
+      - '.gitattributes'
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          echo "--- installed Xcodes ---"
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          xcodebuild -version
+          echo "--- iphoneos SDKs ---"
+          xcodebuild -showsdks | grep -i iphoneos || true
+
+      - name: Show schemes (a shared scheme must be present)
+        working-directory: JBProbe
+        run: xcodebuild -list -project JBProbe.xcodeproj
+
+      - name: Build (unsigned, device slice)
+        working-directory: JBProbe
+        run: |
+          set -o pipefail
+          # IPHONEOS_DEPLOYMENT_TARGET is overridden on purpose: the project is
+          # authored against iOS 26/27, but the probe only calls long-stable
+          # public API (ImageIO / CoreGraphics / CoreFoundation / SwiftUI), so a
+          # lower floor changes nothing except which SDK may build it.
+          xcodebuild \
+            -project JBProbe.xcodeproj \
+            -scheme JBProbe \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            IPHONEOS_DEPLOYMENT_TARGET=16.0 \
+            ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee build.log
+
+      - name: Package Payload/JBProbe.app -> JBProbe.ipa
+        working-directory: JBProbe
+        run: |
+          APP=$(find build/Build/Products -maxdepth 3 -name 'JBProbe.app' | head -1)
+          echo "app: $APP"
+          test -n "$APP"
+          rm -rf Payload JBProbe.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          # the samples must land inside the bundle, or every decode stage ends in
+          # IP_ERR_RESOURCE / PP_ERR_RESOURCE and the device session is wasted
+          echo "--- bundled samples ---"
+          ls -l Payload/JBProbe.app | grep -E '\.tif|\.pdf' || (echo "!! samples missing from bundle" && exit 1)
+          zip -qry JBProbe.ipa Payload
+          ls -l JBProbe.ipa
+          shasum -a 256 JBProbe.ipa
+
+      - name: Verify slices and sample hashes
+        working-directory: JBProbe
+        run: |
+          unzip -l JBProbe.ipa | sed -n '1,40p'
+          shasum -a 256 Payload/JBProbe.app/*.tif Payload/JBProbe.app/*.pdf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JBProbe-ipa
+          path: |
+            JBProbe/JBProbe.ipa
+            JBProbe/build.log
+          if-no-files-found: error

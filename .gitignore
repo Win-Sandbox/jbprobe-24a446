@@ -1,0 +1,13 @@
+# Xcode
+build/
+DerivedData/
+Payload/
+*.ipa
+*.log
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+# keep the samples - CI verifies them inside the .app
+!*.tif
+!*.pdf

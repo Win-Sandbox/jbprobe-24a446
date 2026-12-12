@@ -1,0 +1,12 @@
+# The samples must survive the round-trip byte-exact: a CRLF rewrite of
+# xref_oob.pdf or a .tif would silently change the sizes the probes assert.
+*.tif  binary -text -diff
+*.pdf  binary -text -diff
+*.ipa  binary -text -diff
+*.swift  text eol=lf
+*.c      text eol=lf
+*.h      text eol=lf
+*.yml    text eol=lf
+*.md     text eol=lf
+*.pbxproj text eol=lf
+.xcscheme text eol=lf
