@@ -15,8 +15,14 @@
 #include <fcntl.h>
 #include <dirent.h>
 #include <sys/stat.h>
-#include <sys/statfs.h>
+/* struct statfs / statfs(2) live in <sys/mount.h> on Apple platforms;
+ * <sys/statfs.h> only exists on Linux. Keeping the guard means the file still
+ * compiles in a host-side harness without an Apple SDK. */
+#if defined(__APPLE__)
 #include <sys/mount.h>
+#else
+#include <sys/statfs.h>
+#endif
 #include <sys/param.h>
 #include <sys/fsgetpath.h>
 #include <sys/utsname.h>
